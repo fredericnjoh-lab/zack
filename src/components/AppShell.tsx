@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { zackApi } from '../lib/api'
 import { dict, type Lang } from '../lib/i18n'
 import { instagramTarget, type InstagramRef } from '../lib/instagram'
+import { veilleActionsLocked } from '../lib/jobStatus'
 import { LangToggle } from './StickyHeader'
 import type {
   AutoVeilleSettings,
@@ -144,7 +145,10 @@ export function AppShell({ onBack, lang, onLang }: AppShellProps) {
         notice: '',
       })
       if (v.autoVeille) setAutoVeille(v.autoVeille)
-      if (v.job) setJob(v.job)
+      if (v.job) {
+        setJob(v.job)
+        if (!veilleActionsLocked(v.job.status)) setBusy(false)
+      }
       setDiscoveries(v.discoveries || [])
       setCalendar(cal.items)
       if (s.scripts[0]) setScript(s.scripts[0])
@@ -175,7 +179,10 @@ export function AppShell({ onBack, lang, onLang }: AppShellProps) {
       setHits(v.hits)
       setAccounts(v.accounts)
       if (v.autoVeille) setAutoVeille(v.autoVeille)
-      if (v.job) setJob(v.job)
+      if (v.job) {
+        setJob(v.job)
+        if (!veilleActionsLocked(v.job.status)) setBusy(false)
+      }
       setDiscoveries(v.discoveries || [])
       setStatus((s) => ({
         ...s,
@@ -204,12 +211,13 @@ export function AppShell({ onBack, lang, onLang }: AppShellProps) {
           if (next.status === 'ok') {
             await refreshQuiet()
             setStatus((s) => ({ ...s, notice: next.summary || c.veilleDone }))
-            setBusy(false)
           }
           if (next.status === 'error') {
             setError(next.error || c.veilleFailed)
-            setBusy(false)
           }
+          // Render restarts reset the in-memory job to idle; that must unlock
+          // the same way ok/error do, or Run / Discover / Script stay dead.
+          if (!veilleActionsLocked(next.status)) setBusy(false)
         } catch {
           /* ignore transient */
         }
@@ -397,7 +405,7 @@ export function AppShell({ onBack, lang, onLang }: AppShellProps) {
               if (r.job) setJob(r.job)
               setHits(r.hits)
               setStatus((s) => ({ ...s, mode: r.mode, notice: r.notice || '' }))
-              if (r.job?.status !== 'running') setBusy(false)
+              if (!veilleActionsLocked(r.job?.status)) setBusy(false)
             } catch (e) {
               setError(e instanceof Error ? e.message : c.errVeille)
               setBusy(false)
