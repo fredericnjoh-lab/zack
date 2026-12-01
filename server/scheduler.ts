@@ -1,5 +1,5 @@
 import { loadStore } from './db.ts'
-import { getVeilleJob, startVeilleJob } from './jobs.ts'
+import { getVeilleJob, startVeilleJob, type JobState } from './jobs.ts'
 
 /** Current hour in Europe/Paris (0–23). */
 export function parisHour(now = new Date()): number {
@@ -30,6 +30,25 @@ export type AutoVeilleResult = {
   reason: string
   hits?: number
   summary?: string
+}
+
+export type CronVeilleResult = {
+  started: boolean
+  job: JobState
+  skipped?: string
+}
+
+/**
+ * External cron (GitHub Actions / cron-job.org) may only scrape when the user
+ * left auto-veille on. It must not flip `enabled` — otherwise turning the
+ * toggle off is undone every morning and Apify still runs.
+ */
+export function startCronVeille(): CronVeilleResult {
+  const store = loadStore()
+  if (!store.autoVeille?.enabled) {
+    return { started: false, job: getVeilleJob(), skipped: 'auto-veille désactivée' }
+  }
+  return startVeilleJob({ source: 'cron' })
 }
 
 /** Run competitor scrape if auto-veille is due for the configured Paris hour. */
