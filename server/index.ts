@@ -26,7 +26,7 @@ import {
   transcribeReel,
 } from './openai.ts'
 import { pickLang, t } from './messages.ts'
-import { maybeRunAutoVeille, startAutoVeilleLoop } from './scheduler.ts'
+import { maybeRunAutoVeille, startAutoVeilleLoop, startCronVeille } from './scheduler.ts'
 import { scorePhotos, scoreReels } from './scoring.ts'
 import type { Reel } from './types.ts'
 
@@ -140,7 +140,7 @@ app.post('/api/veille/run', (req, res) => {
   })
 })
 
-/** External cron (GitHub Actions / cron-job.org) — wakes Render and runs veille. */
+/** External cron (GitHub Actions / cron-job.org) — wakes Render and runs veille if enabled. */
 app.post('/api/cron/veille', (req, res) => {
   const secret = process.env.CRON_SECRET
   if (secret) {
@@ -150,16 +150,19 @@ app.post('/api/cron/veille', (req, res) => {
       return res.status(401).json({ error: t(pickLang(req.body?.lang)).cronBadSecret })
     }
   }
-  const store = loadStore()
-  if (!store.autoVeille) store.autoVeille = { enabled: true, hour: 7 }
-  store.autoVeille.enabled = true
-  saveStore(store)
-  const { started, job } = startVeilleJob({ source: 'cron' })
+  const m = t(pickLang(req.body?.lang))
+  const { started, job, skipped } = startCronVeille()
+  let message = m.cronStarted
+  if (!started) {
+    if (skipped) message = m.cronDisabled
+    else if (job.status === 'running') message = m.veilleRunning
+    else message = job.error || m.veilleNotStarted
+  }
   res.json({
     ok: true,
     started,
     job,
-    message: t(pickLang((req.body as { lang?: string })?.lang)).cronStarted,
+    message,
   })
 })
 
@@ -190,10 +193,6 @@ app.post('/api/auto-veille/run', async (req, res) => {
   const force = Boolean((req.body as { force?: boolean })?.force)
   const asyncMode = (req.body as { async?: boolean })?.async !== false
   if (asyncMode && force) {
-    const store = loadStore()
-    if (!store.autoVeille) store.autoVeille = { enabled: true, hour: 7 }
-    store.autoVeille.enabled = true
-    saveStore(store)
     const { started, job } = startVeilleJob({ source: 'cron' })
     return res.json({ ran: started, reason: started ? 'started' : job.status, job, async: true })
   }

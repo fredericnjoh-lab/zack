@@ -12,6 +12,7 @@ const messages = {
     veilleRunning: 'Une veille est déjà en cours…',
     veilleNotStarted: 'Veille non démarrée',
     cronStarted: 'Veille auto démarrée (async). Le serveur reste réveillé le temps du scrape.',
+    cronDisabled: 'Veille auto désactivée — le cron n’a pas lancé de scrape.',
     cronBadSecret: 'cron secret invalide',
     chatNeedBrand: 'Ajoute au moins une marque concurrente avant de lancer une veille.',
     chatVeilleStarted: ({ n }: Vars) =>
@@ -47,6 +48,7 @@ const messages = {
     veilleRunning: 'A scan is already running…',
     veilleNotStarted: 'Scan not started',
     cronStarted: 'Auto scan started (async). The server stays awake for the scrape.',
+    cronDisabled: 'Auto scan is off — the cron did not start a scrape.',
     cronBadSecret: 'invalid cron secret',
     chatNeedBrand: 'Add at least one competing brand before running a scan.',
     chatVeilleStarted: ({ n }: Vars) =>
