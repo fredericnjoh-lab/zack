@@ -194,6 +194,7 @@ export const zackApi = {
     }>('/api/chat', {
       method: 'POST',
       body: JSON.stringify({ message, lang }),
-      retries: 1,
+      // Chat actions are not idempotent: a timeout retry would start a second
+      // paid transcription / discovery while the first request is still running.
     }),
 }
