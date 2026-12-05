@@ -62,8 +62,36 @@ export async function generateScriptFromReel(
   }
 }
 
+/**
+ * Parallel callers (chat retry after a Render timeout, double Enter, two
+ * transcribe clicks) must share one Claude/OpenAI run. Otherwise the first
+ * request keeps running after the proxy 502s and the retry bills a second
+ * vision+LLM job for the same Reel.
+ */
+const transcribeInflight = new Map<string, Promise<Transcription>>()
+
+export function resetTranscribeInflight(): void {
+  transcribeInflight.clear()
+}
+
+function transcribeInflightKey(reel: ScoredReel, lang: Lang): string {
+  return `${reel.id}::${lang}`
+}
+
 /** OCR frame + reconstruction transcription + 2 légendes. */
 export async function transcribeReel(reel: ScoredReel, lang: Lang = 'fr'): Promise<Transcription> {
+  const key = transcribeInflightKey(reel, lang)
+  const pending = transcribeInflight.get(key)
+  if (pending) return pending
+
+  const task = transcribeReelUncached(reel, lang).finally(() => {
+    if (transcribeInflight.get(key) === task) transcribeInflight.delete(key)
+  })
+  transcribeInflight.set(key, task)
+  return task
+}
+
+async function transcribeReelUncached(reel: ScoredReel, lang: Lang = 'fr'): Promise<Transcription> {
   const provider = llmProvider()
   const fallback = localTranscription(reel, lang)
 

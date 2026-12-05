@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { zackApi } from '../lib/api'
 import { dict, type Lang } from '../lib/i18n'
 import { instagramTarget, type InstagramRef } from '../lib/instagram'
@@ -110,6 +110,7 @@ export function AppShell({ onBack, lang, onLang }: AppShellProps) {
   const [error, setError] = useState('')
   const [handleInput, setHandleInput] = useState('')
   const [manual, setManual] = useState({ handle: '', views: '', caption: '', baseline: '' })
+  const sendingRef = useRef(false)
 
   // A script keeps a pointer to the competitor post it was built from, so the
   // Script tab can show the same clickable thumbnail as Veille and Produit.
@@ -220,7 +221,8 @@ export function AppShell({ onBack, lang, onLang }: AppShellProps) {
 
   async function send() {
     const text = draft.trim()
-    if (!text) return
+    if (!text || sendingRef.current) return
+    sendingRef.current = true
     setDraft('')
     setMessages((prev) => [...prev, { from: 'user', text }])
     try {
@@ -243,6 +245,8 @@ export function AppShell({ onBack, lang, onLang }: AppShellProps) {
       }
     } catch {
       setMessages((prev) => [...prev, { from: 'zack', text: c.apiOffline }])
+    } finally {
+      sendingRef.current = false
     }
   }
 
