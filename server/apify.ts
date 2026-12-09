@@ -37,6 +37,29 @@ function token(): string {
   return process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || ''
 }
 
+function apifyApiBase(): string {
+  return (process.env.APIFY_API_BASE || 'https://api.apify.com').replace(/\/$/, '')
+}
+
+function pollBudgetMs(): number {
+  const n = Number(process.env.APIFY_POLL_MS)
+  return Number.isFinite(n) && n > 0 ? n : 5 * 60_000
+}
+
+function pollIntervalMs(): number {
+  const n = Number(process.env.APIFY_POLL_INTERVAL_MS)
+  return Number.isFinite(n) && n >= 0 ? n : 5_000
+}
+
+const APIFY_TERMINAL = new Set(['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'])
+
+/** Only a finished SUCCEEDED run is safe to persist — anything else is a partial snapshot. */
+export function assertApifyRunSucceeded(status: string | undefined): asserts status is 'SUCCEEDED' {
+  if (status === 'SUCCEEDED') return
+  const label = status ? status.toLowerCase() : 'incomplet'
+  throw new Error(`Apify run ${label} — snapshot incomplet ignoré`)
+}
+
 /** Pull recent posts/reels for handles via Apify Instagram Scraper. */
 export async function fetchReelsForHandles(handles: string[], limitPerAccount = 12): Promise<Reel[]> {
   if (!hasApify()) {
@@ -46,7 +69,8 @@ export async function fetchReelsForHandles(handles: string[], limitPerAccount = 
   const directUrls = handles.map((h) => `https://www.instagram.com/${normalizeHandle(h)}/`)
   // Apify addresses actors as owner~name in REST paths, not owner/name.
   const actor = process.env.APIFY_ACTOR || 'apify~instagram-scraper'
-  const runRes = await fetch(`https://api.apify.com/v2/acts/${actor}/runs?token=${encodeURIComponent(token())}&waitForFinish=180`, {
+  const base = apifyApiBase()
+  const runRes = await fetch(`${base}/v2/acts/${actor}/runs?token=${encodeURIComponent(token())}&waitForFinish=180`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -71,24 +95,27 @@ export async function fetchReelsForHandles(handles: string[], limitPerAccount = 
 
   // waitForFinish caps out well before a long scrape ends, so keep polling.
   let status = run.data?.status
-  const deadline = Date.now() + 5 * 60_000
-  while (runId && status && !['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(status)) {
-    if (Date.now() > deadline) break
-    await new Promise((r) => setTimeout(r, 5000))
+  const deadline = Date.now() + pollBudgetMs()
+  const interval = pollIntervalMs()
+  while (runId && status && !APIFY_TERMINAL.has(status)) {
+    if (Date.now() > deadline) {
+      throw new Error('Apify run encore en cours — snapshot incomplet ignoré')
+    }
+    if (interval > 0) await new Promise((r) => setTimeout(r, interval))
     const statusRes = await fetch(
-      `https://api.apify.com/v2/actor-runs/${runId}?token=${encodeURIComponent(token())}`,
+      `${base}/v2/actor-runs/${runId}?token=${encodeURIComponent(token())}`,
     )
-    if (!statusRes.ok) break
+    if (!statusRes.ok) {
+      throw new Error(`Apify status poll failed: ${statusRes.status}`)
+    }
     const statusBody = (await statusRes.json()) as { data?: { status?: string } }
     status = statusBody.data?.status
   }
 
-  if (status === 'FAILED' || status === 'ABORTED') {
-    throw new Error(`Apify run ${status.toLowerCase()} — vérifie les comptes suivis`)
-  }
+  assertApifyRunSucceeded(status)
 
   const itemsRes = await fetch(
-    `https://api.apify.com/v2/datasets/${datasetId}/items?token=${encodeURIComponent(token())}&clean=true&format=json`,
+    `${base}/v2/datasets/${datasetId}/items?token=${encodeURIComponent(token())}&clean=true&format=json`,
   )
   if (!itemsRes.ok) throw new Error(`Apify dataset failed: ${itemsRes.status}`)
   const items = (await itemsRes.json()) as ApifyItem[]
