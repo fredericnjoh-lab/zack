@@ -37,6 +37,28 @@ function token(): string {
   return process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || ''
 }
 
+function apifyTimeoutMs(kind: 'run' | 'poll' | 'dataset'): number {
+  if (process.env.NODE_ENV === 'test') return 80
+  if (kind === 'run') return 210_000
+  if (kind === 'poll') return 15_000
+  return 30_000
+}
+
+async function apifyFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } catch (err) {
+    if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw new Error('Apify: délai dépassé — réessaie')
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Pull recent posts/reels for handles via Apify Instagram Scraper. */
 export async function fetchReelsForHandles(handles: string[], limitPerAccount = 12): Promise<Reel[]> {
   if (!hasApify()) {
@@ -46,16 +68,20 @@ export async function fetchReelsForHandles(handles: string[], limitPerAccount = 
   const directUrls = handles.map((h) => `https://www.instagram.com/${normalizeHandle(h)}/`)
   // Apify addresses actors as owner~name in REST paths, not owner/name.
   const actor = process.env.APIFY_ACTOR || 'apify~instagram-scraper'
-  const runRes = await fetch(`https://api.apify.com/v2/acts/${actor}/runs?token=${encodeURIComponent(token())}&waitForFinish=180`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      directUrls,
-      resultsType: 'posts',
-      resultsLimit: limitPerAccount,
-      addParentData: false,
-    }),
-  })
+  const runRes = await apifyFetch(
+    `https://api.apify.com/v2/acts/${actor}/runs?token=${encodeURIComponent(token())}&waitForFinish=180`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        directUrls,
+        resultsType: 'posts',
+        resultsLimit: limitPerAccount,
+        addParentData: false,
+      }),
+    },
+    apifyTimeoutMs('run'),
+  )
 
   if (!runRes.ok) {
     const body = await runRes.text()
@@ -74,9 +100,11 @@ export async function fetchReelsForHandles(handles: string[], limitPerAccount = 
   const deadline = Date.now() + 5 * 60_000
   while (runId && status && !['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'].includes(status)) {
     if (Date.now() > deadline) break
-    await new Promise((r) => setTimeout(r, 5000))
-    const statusRes = await fetch(
+    await new Promise((r) => setTimeout(r, process.env.NODE_ENV === 'test' ? 5 : 5000))
+    const statusRes = await apifyFetch(
       `https://api.apify.com/v2/actor-runs/${runId}?token=${encodeURIComponent(token())}`,
+      {},
+      apifyTimeoutMs('poll'),
     )
     if (!statusRes.ok) break
     const statusBody = (await statusRes.json()) as { data?: { status?: string } }
@@ -87,8 +115,10 @@ export async function fetchReelsForHandles(handles: string[], limitPerAccount = 
     throw new Error(`Apify run ${status.toLowerCase()} — vérifie les comptes suivis`)
   }
 
-  const itemsRes = await fetch(
+  const itemsRes = await apifyFetch(
     `https://api.apify.com/v2/datasets/${datasetId}/items?token=${encodeURIComponent(token())}&clean=true&format=json`,
+    {},
+    apifyTimeoutMs('dataset'),
   )
   if (!itemsRes.ok) throw new Error(`Apify dataset failed: ${itemsRes.status}`)
   const items = (await itemsRes.json()) as ApifyItem[]
