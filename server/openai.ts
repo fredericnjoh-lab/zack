@@ -96,26 +96,22 @@ Réponds UNIQUEMENT en JSON:
   "captions": {"punchy":"légende A drop/fit prête à coller","soft":"légende B plus soft brand"}
 }`
 
-  try {
-    const content = provider === 'claude' ? await callClaude(prompt, lang) : await callOpenAI(prompt, lang)
-    const parsed = parseTranscriptionJson(content)
-    return {
-      id: `tr-${Date.now()}`,
-      reelId: reel.id,
-      handle: reel.handle,
-      ocrText: parsed.ocrText || ocrFromVision || fallback.ocrText,
-      spokenGuess: parsed.spokenGuess || fallback.spokenGuess,
-      fullTranscript: parsed.fullTranscript || fallback.fullTranscript,
-      captions: parsed.captions || fallback.captions,
-      source: ocrFromVision ? 'vision' : 'caption',
-      createdAt: new Date().toISOString(),
-    }
-  } catch {
-    return {
-      ...fallback,
-      ocrText: ocrFromVision || fallback.ocrText,
-      source: ocrFromVision ? 'vision' : 'local',
-    }
+  // Do not swallow LLM failures: POST /api/reels/:id/transcribe (and chat)
+  // persist whatever we return and replace any previous transcription for
+  // this reel. A dummy local fallback would silently destroy a paid OCR
+  // transcript if the user retries while Claude/OpenAI is down.
+  const content = provider === 'claude' ? await callClaude(prompt, lang) : await callOpenAI(prompt, lang)
+  const parsed = parseTranscriptionJson(content)
+  return {
+    id: `tr-${Date.now()}`,
+    reelId: reel.id,
+    handle: reel.handle,
+    ocrText: parsed.ocrText || ocrFromVision || fallback.ocrText,
+    spokenGuess: parsed.spokenGuess || fallback.spokenGuess,
+    fullTranscript: parsed.fullTranscript || fallback.fullTranscript,
+    captions: parsed.captions || fallback.captions,
+    source: ocrFromVision ? 'vision' : 'caption',
+    createdAt: new Date().toISOString(),
   }
 }
 
