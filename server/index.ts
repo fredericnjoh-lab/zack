@@ -9,6 +9,7 @@ import {
   flushStoreWrites,
   getPersistenceStatus,
   initializeStore,
+  isInstagramHandle,
   loadStore,
   normalizeHandle,
   saveStore,
@@ -71,6 +72,9 @@ app.post('/api/accounts', (req, res) => {
   const parsed = z.object({ handle: z.string().min(1) }).safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ error: 'handle requis' })
   const handle = normalizeHandle(parsed.data.handle)
+  if (!isInstagramHandle(handle)) {
+    return res.status(400).json({ error: 'handle Instagram invalide' })
+  }
   const store = loadStore()
   if (store.accounts.some((a) => a.handle === handle)) {
     return res.status(409).json({ error: 'déjà suivi' })
@@ -90,6 +94,7 @@ app.delete('/api/accounts/:handle', (req, res) => {
   saveStore(store)
   res.json({ accounts: store.accounts })
 })
+
 
 app.get('/api/veille', (req, res) => {
   const lang = pickLang(req.query.lang)
@@ -250,6 +255,9 @@ app.post('/api/reels/manual', (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'handle + views requis' })
 
   const handle = normalizeHandle(parsed.data.handle)
+  if (!isInstagramHandle(handle)) {
+    return res.status(400).json({ error: 'handle Instagram invalide' })
+  }
   const store = loadStore()
   if (!store.accounts.some((a) => a.handle === handle)) {
     store.accounts.push({ handle, addedAt: new Date().toISOString() })
@@ -493,6 +501,9 @@ app.post('/api/profile/analyze', async (req, res) => {
   const parsed = z.object({ handle: z.string().min(1) }).safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ error: 'handle requis' })
   const handle = normalizeHandle(parsed.data.handle)
+  if (!isInstagramHandle(handle)) {
+    return res.status(400).json({ error: 'handle Instagram invalide' })
+  }
   try {
     const posts = hasApify()
       ? await fetchReelsForHandles([handle], 24)

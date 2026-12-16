@@ -142,3 +142,39 @@ test('keeps the atomic local copy when the remote store is unavailable', async (
   assert.equal(db.loadStore().accounts.at(-1)?.handle, 'offline.brand')
   assert.match(db.getPersistenceStatus().lastError || '', /fetch failed|indisponible/i)
 })
+
+test('rejects empty, reserved, and malformed Instagram handles', () => {
+  const cases: [string, string][] = [
+    ['@', ''],
+    ['https://www.instagram.com/', ''],
+    ['https://www.instagram.com/p/ABC123/', 'p'],
+    ['https://www.instagram.com/reel/XYZ/', 'reel'],
+    ['https://www.instagram.com/stories/foo/', 'stories'],
+    ['studio nord', 'studio nord'],
+    ['@atelierlumiere', 'atelierlumiere'],
+    ['https://www.instagram.com/studio.nord/', 'studio.nord'],
+  ]
+  for (const [raw, expected] of cases) {
+    assert.equal(db.normalizeHandle(raw), expected, raw)
+  }
+  assert.equal(db.isInstagramHandle(''), false)
+  assert.equal(db.isInstagramHandle('p'), false)
+  assert.equal(db.isInstagramHandle('reel'), false)
+  assert.equal(db.isInstagramHandle('stories'), false)
+  assert.equal(db.isInstagramHandle('studio nord'), false)
+  assert.equal(db.isInstagramHandle('atelierlumiere'), true)
+  assert.equal(db.isInstagramHandle('studio.nord'), true)
+})
+
+test('drops invalid followed accounts so they cannot poison a scrape', () => {
+  const store = db.loadStore()
+  store.accounts.push({ handle: '', addedAt: '2026-12-16T00:00:00.000Z' })
+  store.accounts.push({ handle: 'p', addedAt: '2026-12-16T00:00:00.000Z' })
+  store.accounts.push({ handle: 'valid.brand', addedAt: '2026-12-16T00:00:00.000Z' })
+  db.saveStore(store)
+
+  const loaded = db.loadStore()
+  assert.equal(loaded.accounts.some((account) => account.handle === ''), false)
+  assert.equal(loaded.accounts.some((account) => account.handle === 'p'), false)
+  assert.equal(loaded.accounts.some((account) => account.handle === 'valid.brand'), true)
+})
