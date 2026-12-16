@@ -199,6 +199,9 @@ function normalizeStore(store: Store): Store {
   if (!Array.isArray(store.remakes)) store.remakes = []
   if (!Array.isArray(store.transcriptions)) store.transcriptions = []
   if (!Array.isArray(store.discoveries)) store.discoveries = []
+  if (Array.isArray(store.accounts)) {
+    store.accounts = store.accounts.filter((account) => isInstagramHandle(account.handle))
+  }
   if (
     !store.writingGuide ||
     !Array.isArray(store.writingGuide.documents) ||
@@ -403,6 +406,27 @@ export async function flushStoreWrites(): Promise<void> {
     await pending
     if (pending === remoteWriteQueue) return
   }
+}
+
+const INSTAGRAM_HANDLE_RE = /^[a-z0-9._]{1,30}$/
+
+/** Path segments that are Instagram app routes, never profile handles. */
+const RESERVED_INSTAGRAM_PATHS = new Set([
+  'p',
+  'reel',
+  'reels',
+  'stories',
+  'accounts',
+  'explore',
+  'tv',
+  'tags',
+  'locations',
+  'direct',
+])
+
+/** True for a real Instagram username, not empty / URL leftovers like "p" or "reel". */
+export function isInstagramHandle(handle: string): boolean {
+  return INSTAGRAM_HANDLE_RE.test(handle) && !RESERVED_INSTAGRAM_PATHS.has(handle)
 }
 
 /** Accepts "@nom", "nom", or a full instagram.com profile URL. */

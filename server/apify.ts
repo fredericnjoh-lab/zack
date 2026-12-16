@@ -1,5 +1,5 @@
 import type { MediaType, Reel } from './types.ts'
-import { normalizeHandle } from './db.ts'
+import { isInstagramHandle, normalizeHandle } from './db.ts'
 
 type ApifyItem = {
   id?: string
@@ -43,7 +43,13 @@ export async function fetchReelsForHandles(handles: string[], limitPerAccount = 
     throw new Error('APIFY_TOKEN manquant')
   }
 
-  const directUrls = handles.map((h) => `https://www.instagram.com/${normalizeHandle(h)}/`)
+  const cleaned = [
+    ...new Set(handles.map((h) => normalizeHandle(h)).filter(isInstagramHandle)),
+  ]
+  if (!cleaned.length) {
+    throw new Error('aucun compte Instagram valide à scraper')
+  }
+  const directUrls = cleaned.map((h) => `https://www.instagram.com/${h}/`)
   // Apify addresses actors as owner~name in REST paths, not owner/name.
   const actor = process.env.APIFY_ACTOR || 'apify~instagram-scraper'
   const runRes = await fetch(`https://api.apify.com/v2/acts/${actor}/runs?token=${encodeURIComponent(token())}&waitForFinish=180`, {
