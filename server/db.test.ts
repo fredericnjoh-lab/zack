@@ -142,3 +142,32 @@ test('keeps the atomic local copy when the remote store is unavailable', async (
   assert.equal(db.loadStore().accounts.at(-1)?.handle, 'offline.brand')
   assert.match(db.getPersistenceStatus().lastError || '', /fetch failed|indisponible/i)
 })
+
+test('updateStore reloads so a slow handler cannot clobber concurrent writes', () => {
+  const concurrent = db.loadStore()
+  concurrent.calendar.push({
+    id: 'kept-cal',
+    day: 3,
+    month: 12,
+    year: 2026,
+    label: 'drop day',
+    status: 'ecrit',
+  })
+  db.saveStore(concurrent)
+
+  db.updateStore((latest) => {
+    latest.discoveries = [
+      {
+        handle: 'after.concurrent',
+        reason: 'nearby brand',
+        nicheFit: 'streetwear',
+        verified: false,
+        suggestedAt: '2026-12-17T00:00:00.000Z',
+      },
+    ]
+  })
+
+  const merged = db.loadStore()
+  assert.equal(merged.calendar.some((item) => item.id === 'kept-cal'), true)
+  assert.equal(merged.discoveries?.[0]?.handle, 'after.concurrent')
+})
