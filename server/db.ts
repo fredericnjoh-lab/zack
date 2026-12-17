@@ -338,6 +338,17 @@ export function saveStore(store: Store) {
 }
 
 /**
+ * Reload from disk, apply a mutation, persist.
+ * Use after `await` so a slow LLM/Apify call cannot clobber concurrent writes.
+ */
+export function updateStore(mutator: (store: Store) => void): Store {
+  const store = loadStore()
+  mutator(store)
+  saveStore(store)
+  return store
+}
+
+/**
  * Restore the last durable snapshot before Express accepts traffic.
  * With no remote configuration Zack keeps its original local-only behavior.
  */
